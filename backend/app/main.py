@@ -29,19 +29,19 @@ def create_search(
     request: SearchRequest,
     db: Session = Depends(get_db)
 ):
-    new_search = Search(
-        keywords=request.keywords
-    )
-
     try:
-        db.add(new_search)
-        db.commit()
-        db.refresh(new_search)
-
         posts = search_posts(request.keywords)
+
+        new_search = Search(
+            keywords=request.keywords
+        )
+
+        db.add(new_search)
+        db.flush()
 
         saved_posts = 0
         skipped_posts = 0
+        results = []
 
         for post in posts:
             post_url = post.get("url")
@@ -75,7 +75,18 @@ def create_search(
             )
 
             db.add(new_post)
+            db.flush()
+
             saved_posts += 1
+
+            results.append({
+                "id": new_post.id,
+                "platform": new_post.platform,
+                "author": new_post.author,
+                "content": new_post.content,
+                "post_url": new_post.post_url,
+                "posted_at": new_post.posted_at
+            })
 
         db.commit()
 
@@ -85,12 +96,45 @@ def create_search(
             "keywords": new_search.keywords,
             "total_posts_found": len(posts),
             "saved_posts": saved_posts,
-            "skipped_posts": skipped_posts
+            "skipped_posts": skipped_posts,
+            "posts": results
         }
 
     except Exception as e:
         db.rollback()
         raise HTTPException(
             status_code=500,
-            detail=f"Could not save search and posts: {str(e)}"
+            detail="Could not complete the search"
+        ) from e
+
+    
+
+@app.get("/searches")
+def get_searches(db: Session = Depends(get_db)):
+    searches = db.query(Search).order_by(
+        Search.created_at.desc()
+    ).all()
+
+    return searches
+
+
+@app.get("/posts")
+def get_posts(
+    search_id: int,
+    db: Session = Depends(get_db)
+):
+    search = db.query(Search).filter(
+        Search.id == search_id
+    ).first()
+
+    if not search:
+        raise HTTPException(
+            status_code=404,
+            detail="Search not found"
         )
+
+    posts = db.query(Post).filter(
+        Post.search_id == search_id
+    ).order_by(Post.created_at.desc()).all()
+
+    return posts
