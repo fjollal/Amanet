@@ -1,11 +1,22 @@
 from fastapi import FastAPI, Depends, HTTPException
-from pydantic import BaseModel, Field
+from app.schemas import (
+    SearchRequest,
+    SearchResponse,
+    PostResponse,
+    SearchResultResponse
+)
 from sqlalchemy.orm import Session
 from datetime import datetime
 
 from app.database import get_db
 from app.models import Search, Post
 from app.services.source import search_posts
+from fastapi.middleware.cors import CORSMiddleware
+import logging
+import httpx
+from sqlalchemy.exc import SQLAlchemyError
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Amanet API",
@@ -13,8 +24,13 @@ app = FastAPI(
     version="1.0.0"
 )
 
-class SearchRequest(BaseModel):
-    keywords: str = Field(min_length=1)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"]
+)
 
 
 @app.get("/health")
@@ -24,7 +40,7 @@ def health():
     }
 
 
-@app.post("/search")
+@app.post("/search", response_model=SearchResultResponse)
 def create_search(
     request: SearchRequest,
     db: Session = Depends(get_db)
@@ -91,7 +107,13 @@ def create_search(
         db.commit()
 
         return {
-            "message": "Search and posts saved successfully",
+            "message": (
+                        "No posts found"
+                        if not posts
+                        else "No new posts saved"
+                        if not results
+                        else "Search and posts saved successfully"
+                        ),
             "search_id": new_search.id,
             "keywords": new_search.keywords,
             "total_posts_found": len(posts),
@@ -100,16 +122,46 @@ def create_search(
             "posts": results
         }
 
-    except Exception as e:
+    
+    except httpx.TimeoutException as e:
         db.rollback()
+        logger.exception("Bluesky API timeout")
+
+        raise HTTPException(
+            status_code=504,
+            detail="Bluesky API did not respond in time"
+        ) from e
+
+    except httpx.HTTPError as e:
+        db.rollback()
+        logger.exception("Bluesky API request failed")
+
+        raise HTTPException(
+            status_code=502,
+            detail="Could not retrieve posts from Bluesky"
+        ) from e
+
+    except SQLAlchemyError as e:
+        db.rollback()
+        logger.exception("Database operation failed")
+
         raise HTTPException(
             status_code=500,
-            detail="Could not complete the search"
+            detail="A database error occurred"
+        ) from e
+
+    except Exception as e:
+        db.rollback()
+        logger.exception("Unexpected search error")
+
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected error occurred"
         ) from e
 
     
 
-@app.get("/searches")
+@app.get("/searches", response_model=list[SearchResponse])
 def get_searches(db: Session = Depends(get_db)):
     searches = db.query(Search).order_by(
         Search.created_at.desc()
@@ -118,7 +170,7 @@ def get_searches(db: Session = Depends(get_db)):
     return searches
 
 
-@app.get("/posts")
+@app.get("/posts", response_model=list[PostResponse])
 def get_posts(
     search_id: int,
     db: Session = Depends(get_db)
