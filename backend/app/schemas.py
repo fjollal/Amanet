@@ -1,6 +1,7 @@
 
 from datetime import datetime
 from pydantic import BaseModel, Field, ConfigDict
+from typing import Literal
 
 
 class SearchRequest(BaseModel):
@@ -38,9 +39,16 @@ class SearchResultResponse(BaseModel):
 
 class SuggestionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-    
+
     id: int
     post_id: int
     suggested_message: str
     status: str
     created_at: datetime
+
+class SuggestionUpdate(BaseModel):
+    suggested_message: str = Field(
+        min_length=1,
+        max_length=2000
+    )
+    status: Literal["draft", "approved"]

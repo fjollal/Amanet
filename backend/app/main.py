@@ -16,7 +16,8 @@ from app.schemas import (
     SearchResponse,
     PostResponse,
     SearchResultResponse,
-    SuggestionResponse
+    SuggestionResponse,
+    SuggestionUpdate
 )
 from app.services.ai import generate_reply
 from app.services.source import search_posts
@@ -361,4 +362,81 @@ def create_suggestion(
         raise HTTPException(
             status_code=500,
             detail="An unexpected error occurred"
+        ) from exc
+
+
+@app.get(
+    "/posts/{post_id}/suggestion",
+    response_model=SuggestionResponse | None
+)
+def get_suggestion(
+    post_id: int,
+    db: Session = Depends(get_db)
+):
+    post = db.get(Post, post_id)
+
+    if not post:
+        raise HTTPException(
+            status_code=404,
+            detail="Post not found"
+        )
+
+    return db.query(Suggestion).filter(
+        Suggestion.post_id == post_id
+    ).order_by(
+        Suggestion.id.desc()
+    ).first()
+
+
+@app.patch(
+    "/suggestions/{suggestion_id}",
+    response_model=SuggestionResponse
+)
+def update_suggestion(
+    suggestion_id: int,
+    request: SuggestionUpdate,
+    db: Session = Depends(get_db)
+):
+    try:
+        suggestion = db.get(Suggestion, suggestion_id)
+
+        if not suggestion:
+            raise HTTPException(
+                status_code=404,
+                detail="Suggestion not found"
+            )
+
+        if suggestion.status == "approved":
+            raise HTTPException(
+                status_code=409,
+                detail="Suggestion is already approved"
+            )
+
+        message = request.suggested_message.strip()
+
+        if not message:
+            raise HTTPException(
+                status_code=422,
+                detail="Suggestion cannot be empty"
+            )
+
+        suggestion.suggested_message = message
+        suggestion.status = request.status
+
+        db.commit()
+        db.refresh(suggestion)
+
+        return suggestion
+
+    except HTTPException:
+        raise
+
+    except SQLAlchemyError as exc:
+        db.rollback()
+
+        logger.exception("Failed to update suggestion")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to update suggestion"
         ) from exc

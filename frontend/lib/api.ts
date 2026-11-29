@@ -3,7 +3,9 @@ import type {
     SearchRequest,
     SearchResponse,
     PostResponse,
-    SearchResultResponse
+    SearchResultResponse,
+    SuggestionResponse,
+    SuggestionUpdate
 } from "./types";
 
 const API_URL = "/backend";
@@ -67,5 +69,37 @@ export async function getPosts(
 ): Promise<PostResponse[]> {
     return request<PostResponse[]>(
         `/posts?search_id=${searchId}`
+    );
+}
+
+export async function generateSuggestion(
+    postId: number
+): Promise<SuggestionResponse> {
+    return request<SuggestionResponse>(
+        `/posts/${postId}/suggest`,
+        {
+            method: "POST"
+        }
+    );
+}
+
+export async function getSuggestion(
+    postId: number
+): Promise<SuggestionResponse | null> {
+    return request<SuggestionResponse | null>(
+        `/posts/${postId}/suggestion`
+    );
+}
+
+export async function updateSuggestion(
+    suggestionId: number,
+    data: SuggestionUpdate
+): Promise<SuggestionResponse> {
+    return request<SuggestionResponse>(
+        `/suggestions/${suggestionId}`,
+        {
+            method: "PATCH",
+            body: JSON.stringify(data)
+        }
     );
 }

@@ -27,3 +27,16 @@ export interface SearchResultResponse {
     skipped_posts: number;
     posts: PostResponse[];
 }
+
+export interface SuggestionResponse {
+    id: number;
+    post_id: number;
+    suggested_message: string;
+    status: "draft" | "approved";
+    created_at: string;
+}
+
+export interface SuggestionUpdate {
+    suggested_message: string;
+    status: "draft" | "approved";
+}

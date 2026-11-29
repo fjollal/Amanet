@@ -84,6 +84,76 @@ test("shows loading state and results from a same-origin search request", async 
     await expect(page.getByText("2", { exact: true })).toBeVisible();
 });
 
+test("shows a suggestion card for a post and renders the generated draft", async ({
+    page
+}) => {
+    await page.route("**/backend/search", (route) =>
+        route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+                message: "Search completed",
+                search_id: 7,
+                keywords: "community",
+                total_posts_found: 1,
+                saved_posts: 1,
+                skipped_posts: 0,
+                posts: [
+                    {
+                        id: 42,
+                        platform: "bluesky",
+                        author: "community_user",
+                        content: "How can we support our local community?",
+                        post_url: "https://bsky.app/profile/example/post/42",
+                        posted_at: "2026-01-10T12:00:00Z"
+                    }
+                ]
+            })
+        })
+    );
+
+    await page.route("**/backend/posts/42/suggestion", (route) =>
+        route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: "null"
+        })
+    );
+
+    await page.route("**/backend/posts/42/suggest", (route) =>
+        route.fulfill({
+            status: 201,
+            contentType: "application/json",
+            body: JSON.stringify({
+                id: 99,
+                post_id: 42,
+                suggested_message: "Here is a thoughtful draft.",
+                status: "draft",
+                created_at: "2026-01-10T12:01:00Z"
+            })
+        })
+    );
+
+    await page
+        .getByRole("textbox", { name: "Search keywords or hashtags" })
+        .fill("community");
+    await page.getByRole("button", { name: "Search" }).click();
+
+    await expect(
+        page.getByText("How can we support our local community?")
+    ).toBeVisible();
+    await expect(
+        page.getByRole("heading", { name: "Reply suggestion" })
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Generate suggestion" }).click();
+    await expect(
+        page.getByRole("heading", { name: "AI suggestion" })
+    ).toBeVisible();
+    await expect(
+        page.getByText("Here is a thoughtful draft.")
+    ).toBeVisible();
+});
+
 test("shows an API error and re-enables the search form", async ({ page }) => {
     await page.route("**/backend/search", (route) =>
         route.fulfill({
