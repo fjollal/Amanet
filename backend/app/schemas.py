@@ -34,3 +34,13 @@ class SearchResultResponse(BaseModel):
     saved_posts: int
     skipped_posts: int
     posts: list[PostResponse]
+
+
+class SuggestionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    
+    id: int
+    post_id: int
+    suggested_message: str
+    status: str
+    created_at: datetime

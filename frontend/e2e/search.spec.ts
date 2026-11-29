@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
     );
 
     await page.goto("/");
-    await expect(page.getByText("No previous searches.")).toBeVisible();
+    await expect(page.getByText("No previous searches yet.")).toBeVisible();
 });
 
 test("keeps Search disabled until keywords are entered", async ({ page }) => {
@@ -105,4 +105,104 @@ test("shows an API error and re-enables the search form", async ({ page }) => {
     await expect(
         page.getByRole("textbox", { name: "Search keywords or hashtags" })
     ).toBeEnabled();
+});
+
+test("deletes one history item without deleting the others", async ({
+    page
+}) => {
+    let searches = [
+        { id: 11, keywords: "climate", created_at: "2026-11-29T10:00:00Z" },
+        { id: 12, keywords: "energy", created_at: "2026-11-29T11:00:00Z" }
+    ];
+
+    await page.route("**/backend/searches**", async (route) => {
+        const request = route.request();
+        const pathname = new URL(request.url()).pathname;
+
+        if (request.method() === "GET") {
+            await route.fulfill({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify(searches)
+            });
+            return;
+        }
+
+        if (request.method() === "DELETE" && pathname === "/backend/searches/11") {
+            searches = searches.filter((item) => item.id !== 11);
+            await route.fulfill({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({ message: "Search and related data deleted" })
+            });
+            return;
+        }
+
+        await route.fallback();
+    });
+
+    await page.reload();
+    await expect(page.getByText("climate", { exact: true })).toBeVisible();
+    await expect(page.getByText("energy", { exact: true })).toBeVisible();
+
+    page.on("dialog", (dialog) => dialog.accept());
+    const deleteRequest = page.waitForRequest(
+        (request) =>
+            request.method() === "DELETE" &&
+            new URL(request.url()).pathname === "/backend/searches/11"
+    );
+    await page.getByRole("button", { name: "Delete search climate" }).click();
+
+    await deleteRequest;
+    await expect(page.getByText("climate", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("energy", { exact: true })).toBeVisible();
+});
+
+test("clears all search history after confirmation", async ({ page }) => {
+    let searches = [
+        { id: 21, keywords: "climate", created_at: "2026-11-29T10:00:00Z" },
+        { id: 22, keywords: "energy", created_at: "2026-11-29T11:00:00Z" }
+    ];
+
+    await page.route("**/backend/searches**", async (route) => {
+        const request = route.request();
+        const pathname = new URL(request.url()).pathname;
+
+        if (request.method() === "GET") {
+            await route.fulfill({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify(searches)
+            });
+            return;
+        }
+
+        if (request.method() === "DELETE" && pathname === "/backend/searches") {
+            searches = [];
+            await route.fulfill({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({ message: "Search history and related data deleted" })
+            });
+            return;
+        }
+
+        await route.fallback();
+    });
+
+    await page.reload();
+    await expect(page.getByText("climate", { exact: true })).toBeVisible();
+    await expect(page.getByText("energy", { exact: true })).toBeVisible();
+
+    page.on("dialog", (dialog) => dialog.accept());
+    const deleteRequest = page.waitForRequest(
+        (request) =>
+            request.method() === "DELETE" &&
+            new URL(request.url()).pathname === "/backend/searches"
+    );
+    await page.getByRole("button", { name: "Clear history" }).click();
+
+    await deleteRequest;
+    await expect(page.getByText("No previous searches yet.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Clear history" })).toHaveCount(0);
 });

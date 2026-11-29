@@ -50,6 +50,18 @@ export async function getSearches(): Promise<SearchResponse[]> {
     return request<SearchResponse[]>("/searches");
 }
 
+export async function deleteSearch(searchId: number): Promise<void> {
+    await request<{ message: string }>(`/searches/${searchId}`, {
+        method: "DELETE"
+    });
+}
+
+export async function clearSearchHistory(): Promise<void> {
+    await request<{ message: string }>("/searches", {
+        method: "DELETE"
+    });
+}
+
 export async function getPosts(
     searchId: number
 ): Promise<PostResponse[]> {

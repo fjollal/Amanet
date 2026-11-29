@@ -9,7 +9,13 @@ import ErrorState from "../components/ErrorState";
 import EmptyState from "../components/EmptyState";
 import SearchHistory from "../components/SearchHistory";
 
-import { search, getSearches, getPosts } from "../lib/api";
+import {
+    search,
+    getSearches,
+    getPosts,
+    deleteSearch,
+    clearSearchHistory
+} from "../lib/api";
 
 import type {
     SearchResultResponse,
@@ -34,6 +40,7 @@ export default function Home() {
 
     const [isLoading, setIsLoading] = useState(false);
     const [isHistoryLoading, setIsHistoryLoading] = useState(true);
+    const [isHistoryMutating, setIsHistoryMutating] = useState(false);
 
     const [error, setError] = useState<string | null>(null);
     const [historyError, setHistoryError] = useState<string | null>(null);
@@ -42,12 +49,10 @@ export default function Home() {
         useState<"search" | "history" | null>(null);
 
     async function loadSearchHistory() {
-        setIsHistoryLoading(true);
-        setHistoryError(null);
-
         try {
             const response = await getSearches();
             setSearches(response);
+            setHistoryError(null);
         } catch (err) {
             setHistoryError(
                 err instanceof Error
@@ -59,8 +64,40 @@ export default function Home() {
         }
     }
 
+    async function refreshSearchHistory() {
+        setIsHistoryLoading(true);
+        setHistoryError(null);
+        await loadSearchHistory();
+    }
+
     useEffect(() => {
-        void loadSearchHistory();
+        let isActive = true;
+
+        getSearches()
+            .then((response) => {
+                if (isActive) {
+                    setSearches(response);
+                    setHistoryError(null);
+                }
+            })
+            .catch((err: unknown) => {
+                if (isActive) {
+                    setHistoryError(
+                        err instanceof Error
+                            ? err.message
+                            : "Could not load search history"
+                    );
+                }
+            })
+            .finally(() => {
+                if (isActive) {
+                    setIsHistoryLoading(false);
+                }
+            });
+
+        return () => {
+            isActive = false;
+        };
     }, []);
 
     async function handleSearch(keywords: string) {
@@ -116,38 +153,119 @@ export default function Home() {
         }
     }
 
+    function clearSelectedSearch() {
+        setResult(null);
+        setPosts([]);
+        setSelectedSearchId(null);
+        setSelectedKeywords(null);
+        setViewMode(null);
+        setError(null);
+    }
+
+    async function handleDeleteSearch(item: SearchResponse) {
+        setHistoryError(null);
+        setIsHistoryMutating(true);
+
+        try {
+            await deleteSearch(item.id);
+            setSearches((current) =>
+                current.filter((searchItem) => searchItem.id !== item.id)
+            );
+
+            if (selectedSearchId === item.id) {
+                clearSelectedSearch();
+            }
+        } catch (err) {
+            setHistoryError(
+                err instanceof Error
+                    ? err.message
+                    : "Could not delete search"
+            );
+        } finally {
+            setIsHistoryMutating(false);
+        }
+    }
+
+    async function handleClearHistory() {
+        setHistoryError(null);
+        setIsHistoryMutating(true);
+
+        try {
+            await clearSearchHistory();
+            setSearches([]);
+            clearSelectedSearch();
+        } catch (err) {
+            setHistoryError(
+                err instanceof Error
+                    ? err.message
+                    : "Could not clear search history"
+            );
+        } finally {
+            setIsHistoryMutating(false);
+        }
+    }
+
     return (
-        <main className="min-h-screen bg-gray-50 text-gray-900">
-            <div className="mx-auto max-w-7xl px-6 py-12">
+        <main className="min-h-screen bg-gradient-to-br from-blue-50/70 via-slate-50 to-white text-slate-900">
+            <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12">
 
-                <header className="mb-8">
-                    <h1 className="text-3xl font-bold">
-                        Amanet
-                    </h1>
+                <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-4">
+                        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-200/70">
+                            <svg
+                                aria-hidden="true"
+                                className="h-6 w-6"
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                                strokeWidth={1.8}
+                            >
+                                <circle cx="10.8" cy="10.8" r="6.8" />
+                                <path d="m16 16 4.5 4.5M8 10.8h5.6M10.8 8v5.6" />
+                            </svg>
+                        </div>
 
-                    <p className="mt-2 text-gray-500">
-                        Social Listening Outreach Agent
-                    </p>
+                        <div>
+                            <h1 className="text-3xl font-bold tracking-tight text-slate-900">
+                                Amanet
+                            </h1>
+                            <p className="mt-1 text-sm text-slate-500 sm:text-base">
+                                Social Listening Outreach Agent
+                            </p>
+                        </div>
+                    </div>
+
+                    <span className="inline-flex items-center gap-2 rounded-full border border-blue-100 bg-white/80 px-3 py-1.5 text-xs font-medium text-slate-600 shadow-sm">
+                        <span className="h-2 w-2 rounded-full bg-sky-500" />
+                        Bluesky search
+                    </span>
                 </header>
 
-                <div className="grid items-start gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
+                <div className="grid items-start gap-5 lg:grid-cols-[300px_minmax(0,1fr)]">
 
                     <SearchHistory
                         searches={searches}
                         selectedSearchId={selectedSearchId}
                         isLoading={isHistoryLoading}
-                        isDisabled={isLoading}
+                        isDisabled={isLoading || isHistoryMutating}
                         error={historyError}
                         onSelect={handleSelectSearch}
-                        onRefresh={loadSearchHistory}
+                        onDeleteSearch={handleDeleteSearch}
+                        onClearHistory={handleClearHistory}
+                        onRefresh={refreshSearchHistory}
                     />
 
                     <div className="min-w-0">
 
-                        <section className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-                            <h2 className="mb-4 text-lg font-semibold">
-                                Search social posts
-                            </h2>
+                        <section className="rounded-2xl border border-white bg-white/90 p-5 shadow-xl shadow-slate-200/50 ring-1 ring-slate-900/5 backdrop-blur sm:p-6">
+                            <div className="mb-5">
+                                <h2 className="text-lg font-semibold tracking-tight text-slate-900">
+                                    Search social posts
+                                </h2>
+                                <p className="mt-1 text-sm text-slate-500">
+                                    Find conversations and explore relevant posts.
+                                </p>
+                            </div>
 
                             <SearchForm
                                 onSearch={handleSearch}
@@ -194,13 +312,13 @@ export default function Home() {
 
                                     {result && (
                                         <>
-                                            <p className="mt-2 text-gray-600">
+                                            <p className="mt-2 text-slate-600">
                                                 {result.message}
                                             </p>
 
                                             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
 
-                                                <div className="rounded-xl border border-gray-200 bg-white p-4">
+                                                <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm">
                                                     <p className="text-sm text-gray-500">
                                                         Total posts found
                                                     </p>
@@ -209,7 +327,7 @@ export default function Home() {
                                                     </p>
                                                 </div>
 
-                                                <div className="rounded-xl border border-gray-200 bg-white p-4">
+                                                <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm">
                                                     <p className="text-sm text-gray-500">
                                                         Saved posts
                                                     </p>
@@ -218,7 +336,7 @@ export default function Home() {
                                                     </p>
                                                 </div>
 
-                                                <div className="rounded-xl border border-gray-200 bg-white p-4">
+                                                <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm">
                                                     <p className="text-sm text-gray-500">
                                                         Skipped posts
                                                     </p>

@@ -34,6 +34,6 @@ class Suggestion(Base):
     id = Column(Integer, primary_key=True, index=True)
     post_id = Column(Integer, ForeignKey("posts.id"), nullable=False)
     suggested_message = Column(Text, nullable=False)
-    status = Column(String(50), default="pending")
+    status = Column(String, default="draft")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     post = relationship("Post", back_populates="suggestions")

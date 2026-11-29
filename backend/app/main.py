@@ -1,27 +1,35 @@
 from fastapi import FastAPI, Depends, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from sqlalchemy.exc import SQLAlchemyError
+from datetime import datetime
+
+import logging
+import httpx
+import os
+
+from app.database import get_db
+from app.models import Search, Post, Suggestion
 from app.schemas import (
     SearchRequest,
     SearchResponse,
     PostResponse,
-    SearchResultResponse
+    SearchResultResponse,
+    SuggestionResponse
 )
-from sqlalchemy.orm import Session
-from datetime import datetime
-
-from app.database import get_db
-from app.models import Search, Post
+from app.services.ai import generate_reply
 from app.services.source import search_posts
-from fastapi.middleware.cors import CORSMiddleware
-import logging
-import httpx
-import os
-from sqlalchemy.exc import SQLAlchemyError
+
 
 logger = logging.getLogger(__name__)
 
 cors_origins = [
     origin.strip()
-    for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:3000"
+    ).split(",")
     if origin.strip()
 ]
 
@@ -115,12 +123,12 @@ def create_search(
 
         return {
             "message": (
-                        "No posts found"
-                        if not posts
-                        else "No new posts saved"
-                        if not results
-                        else "Search and posts saved successfully"
-                        ),
+                "No posts found"
+                if not posts
+                else "No new posts saved"
+                if not results
+                else "Search and posts saved successfully"
+            ),
             "search_id": new_search.id,
             "keywords": new_search.keywords,
             "total_posts_found": len(posts),
@@ -129,7 +137,6 @@ def create_search(
             "posts": results
         }
 
-    
     except httpx.TimeoutException as e:
         db.rollback()
         logger.exception("Bluesky API timeout")
@@ -166,7 +173,6 @@ def create_search(
             detail="An unexpected error occurred"
         ) from e
 
-    
 
 @app.get("/searches", response_model=list[SearchResponse])
 def get_searches(db: Session = Depends(get_db)):
@@ -175,6 +181,67 @@ def get_searches(db: Session = Depends(get_db)):
     ).all()
 
     return searches
+
+
+def delete_search_records(
+    db: Session,
+    search_id: int | None = None
+) -> None:
+    searches = db.query(Search)
+    post_ids = select(Post.id)
+
+    if search_id is not None:
+        search = db.get(Search, search_id)
+        if not search:
+            raise HTTPException(
+                status_code=404,
+                detail="Search not found"
+            )
+
+        searches = searches.filter(Search.id == search_id)
+        post_ids = post_ids.where(Post.search_id == search_id)
+
+    db.query(Suggestion).filter(
+        Suggestion.post_id.in_(post_ids)
+    ).delete(synchronize_session=False)
+
+    db.query(Post).filter(
+        Post.id.in_(post_ids)
+    ).delete(synchronize_session=False)
+
+    searches.delete(synchronize_session=False)
+    db.commit()
+
+
+@app.delete("/searches")
+def delete_search_history(db: Session = Depends(get_db)):
+    try:
+        delete_search_records(db)
+        return {"message": "Search history and related data deleted"}
+    except SQLAlchemyError as e:
+        db.rollback()
+        logger.exception("Failed to delete search history")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not delete search history"
+        ) from e
+
+
+@app.delete("/searches/{search_id}")
+def delete_search_history_item(
+    search_id: int,
+    db: Session = Depends(get_db)
+):
+    try:
+        delete_search_records(db, search_id)
+        return {"message": "Search and related data deleted"}
+    except SQLAlchemyError as e:
+        db.rollback()
+        logger.exception("Failed to delete search history item")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not delete search"
+        ) from e
 
 
 @app.get("/posts", response_model=list[PostResponse])
@@ -197,3 +264,101 @@ def get_posts(
     ).order_by(Post.created_at.desc()).all()
 
     return posts
+
+
+@app.post(
+    "/posts/{post_id}/suggest",
+    response_model=SuggestionResponse,
+    status_code=201
+)
+def create_suggestion(
+    post_id: int,
+    db: Session = Depends(get_db)
+):
+    try:
+        post = db.get(Post, post_id)
+
+        if not post:
+            raise HTTPException(
+                status_code=404,
+                detail="Post not found"
+            )
+
+        if not post.content or not post.content.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Post content cannot be empty"
+            )
+
+        print("DEBUG: Post ID:", post.id, flush=True)
+        print(
+            "DEBUG: Content length:",
+            len(post.content),
+            flush=True
+        )
+        print("DEBUG: Starting AI generation...", flush=True)
+
+        suggested_message = generate_reply(post.content)
+
+        print("DEBUG: AI generation successful", flush=True)
+
+        suggestion = Suggestion(
+            post_id=post.id,
+            suggested_message=suggested_message,
+            status="draft"
+        )
+
+        db.add(suggestion)
+        db.commit()
+        db.refresh(suggestion)
+
+        print(
+            "DEBUG: Suggestion saved successfully. ID:",
+            suggestion.id,
+            flush=True
+        )
+
+        return suggestion
+
+    except HTTPException:
+        raise
+
+    except RuntimeError as exc:
+        db.rollback()
+
+        print(
+            "DEBUG: Error:",
+            str(exc),
+            flush=True
+        )
+
+        print(
+            "DEBUG: Error cause type:",
+            type(exc.__cause__).__name__,
+            flush=True
+        )
+
+        logger.exception("AI suggestion generation failed")
+
+        raise HTTPException(
+            status_code=502,
+            detail="Failed to generate AI suggestion"
+        ) from exc
+
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("Failed to save suggestion")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Database error while saving suggestion"
+        ) from exc
+
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Unexpected suggestion error")
+
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected error occurred"
+        ) from exc
