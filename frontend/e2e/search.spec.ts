@@ -105,7 +105,8 @@ test("shows a suggestion card for a post and renders the generated draft", async
                         author: "community_user",
                         content: "How can we support our local community?",
                         post_url: "https://bsky.app/profile/example/post/42",
-                        posted_at: "2026-01-10T12:00:00Z"
+                        posted_at: "2026-01-10T12:00:00Z",
+                        intent_score: 90
                     }
                 ]
             })
@@ -141,6 +142,9 @@ test("shows a suggestion card for a post and renders the generated draft", async
 
     await expect(
         page.getByText("How can we support our local community?")
+    ).toBeVisible();
+    await expect(
+        page.getByText("Relevance score: 90/100")
     ).toBeVisible();
     await expect(
         page.getByRole("heading", { name: "Reply suggestion" })

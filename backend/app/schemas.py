@@ -25,6 +25,7 @@ class PostResponse(BaseModel):
     content: str
     post_url: str | None
     posted_at: datetime | None
+    intent_score: int
 
 
 class SearchResultResponse(BaseModel):

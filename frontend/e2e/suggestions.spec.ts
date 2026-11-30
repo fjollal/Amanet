@@ -7,7 +7,8 @@ const mockPost = {
     author: "test_user",
     content: "We finally bought our first house!",
     post_url: "https://bsky.app/profile/example/post/42",
-    posted_at: "2026-11-29T10:00:00Z"
+    posted_at: "2026-11-29T10:00:00Z",
+    intent_score: 60
 };
 
 const mockSuggestion = {

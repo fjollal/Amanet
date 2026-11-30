@@ -20,6 +20,7 @@ from app.schemas import (
     SuggestionUpdate
 )
 from app.services.ai import generate_reply
+from app.services.intent import calculate_intent_score
 from app.services.source import search_posts
 
 
@@ -54,6 +55,18 @@ def health():
     return {
         "status": "Backend is running"
     }
+
+
+def build_post_response(post: Post, keywords: str) -> PostResponse:
+    return PostResponse(
+        id=post.id,
+        platform=post.platform,
+        author=post.author,
+        content=post.content,
+        post_url=post.post_url,
+        posted_at=post.posted_at,
+        intent_score=calculate_intent_score(post.content, keywords)
+    )
 
 
 @app.post("/search", response_model=SearchResultResponse)
@@ -111,14 +124,9 @@ def create_search(
 
             saved_posts += 1
 
-            results.append({
-                "id": new_post.id,
-                "platform": new_post.platform,
-                "author": new_post.author,
-                "content": new_post.content,
-                "post_url": new_post.post_url,
-                "posted_at": new_post.posted_at
-            })
+            results.append(
+                build_post_response(new_post, request.keywords)
+            )
 
         db.commit()
 
@@ -264,7 +272,10 @@ def get_posts(
         Post.search_id == search_id
     ).order_by(Post.created_at.desc()).all()
 
-    return posts
+    return [
+        build_post_response(post, search.keywords)
+        for post in posts
+    ]
 
 
 @app.post(

@@ -16,6 +16,7 @@ export interface PostResponse {
     content: string;
     post_url: string | null;
     posted_at: string | null;
+    intent_score: number;
 }
 
 export interface SearchResultResponse {
