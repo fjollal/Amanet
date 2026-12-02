@@ -38,24 +38,47 @@ def generate_reply(post_text: str) -> str:
 
     api_key = os.getenv("GEMINI_API_KEY")
     model = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+    fallback_model = os.getenv(
+        "GEMINI_FALLBACK_MODEL",
+        "gemini-3.5-flash-lite"
+    )
 
     if not api_key:
         raise RuntimeError("Gemini API key is not configured.")
+
+    models = [model]
+    if fallback_model and fallback_model != model:
+        models.append(fallback_model)
 
     try:
         with genai.Client(
             api_key=api_key,
             http_options=types.HttpOptions(timeout=30000)
         ) as client:
-            response = client.models.generate_content(
-                model=model,
-                contents=post_text,
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_PROMPT,
-                    temperature=0.5,
-                    max_output_tokens=512
-                )
-            )
+            response = None
+            for index, selected_model in enumerate(models):
+                try:
+                    response = client.models.generate_content(
+                        model=selected_model,
+                        contents=post_text,
+                        config=types.GenerateContentConfig(
+                            system_instruction=SYSTEM_PROMPT,
+                            temperature=0.5,
+                            max_output_tokens=512
+                        )
+                    )
+                    break
+                except errors.APIError as exc:
+                    if exc.code not in {503, 504} or index == len(models) - 1:
+                        raise
+
+                    logger.warning(
+                        "Gemini model %s is temporarily unavailable "
+                        "(status %s); trying fallback model %s.",
+                        selected_model,
+                        exc.code,
+                        models[index + 1]
+                    )
 
         if not response.text or not response.text.strip():
             raise RuntimeError("AI returned an empty response.")

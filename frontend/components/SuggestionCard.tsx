@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import {
+    ApiError,
     generateSuggestion,
     getSuggestion,
     updateSuggestion
@@ -28,6 +29,7 @@ export default function SuggestionCard({
     const [isEditing, setIsEditing] = useState(false);
     const [isCopied, setIsCopied] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [isTemporaryError, setIsTemporaryError] = useState(false);
     const [hasLoadError, setHasLoadError] = useState(false);
     const [retryCount, setRetryCount] = useState(0);
 
@@ -66,6 +68,7 @@ export default function SuggestionCard({
     async function handleGenerate() {
         setIsLoading(true);
         setError(null);
+        setIsTemporaryError(false);
         setIsCopied(false);
 
         try {
@@ -75,6 +78,9 @@ export default function SuggestionCard({
             setMessage(result.suggested_message);
 
         } catch (err) {
+            setIsTemporaryError(
+                err instanceof ApiError && err.statusCode === 503
+            );
             setError(
                 err instanceof Error
                     ? err.message
@@ -92,6 +98,7 @@ export default function SuggestionCard({
 
         setIsLoading(true);
         setError(null);
+        setIsTemporaryError(false);
         setIsCopied(false);
 
         try {
@@ -142,8 +149,12 @@ export default function SuggestionCard({
 
             {error && (
                 <p
-                    role="alert"
-                    className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700"
+                    role={isTemporaryError ? "status" : "alert"}
+                    className={`mb-3 rounded-lg p-3 text-sm ${
+                        isTemporaryError
+                            ? "bg-amber-50 text-amber-800"
+                            : "bg-red-50 text-red-700"
+                    }`}
                 >
                     {error}
                 </p>
@@ -185,7 +196,9 @@ export default function SuggestionCard({
                     >
                         {isLoading
                             ? "Please wait..."
-                            : "Generate suggestion"}
+                            : isTemporaryError
+                                ? "Try again"
+                                : "Generate suggestion"}
                     </button>
                 </div>
             )}

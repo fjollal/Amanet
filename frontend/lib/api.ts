@@ -10,6 +10,16 @@ import type {
 
 const API_URL = "/backend";
 
+export class ApiError extends Error {
+    readonly statusCode: number;
+
+    constructor(message: string, statusCode: number) {
+        super(message);
+        this.name = "ApiError";
+        this.statusCode = statusCode;
+    }
+}
+
 async function request<T>(
     endpoint: string,
     options?: RequestInit
@@ -25,10 +35,11 @@ async function request<T>(
     if (!response.ok) {
         const error = await response.json().catch(() => null);
 
-        throw new Error(
+        throw new ApiError(
             typeof error?.detail === "string"
                 ? error.detail
-                : `Request failed with status ${response.status}`
+                : `Request failed with status ${response.status}`,
+            response.status
         );
     }
 

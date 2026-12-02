@@ -2,12 +2,14 @@ import unittest
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from google.genai import errors as genai_errors
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
+from app.models import Post, Search, Suggestion
 
 
 class SearchScoringEndpointTests(unittest.TestCase):
@@ -114,6 +116,50 @@ class SearchScoringEndpointTests(unittest.TestCase):
 
         delete_response = self.client.delete(f"/searches/{search_id}")
         self.assertEqual(delete_response.status_code, 200)
+
+    def test_temporary_gemini_errors_return_retryable_response(self):
+        with self.session_factory() as db:
+            search = Search(keywords="testing")
+            search.posts.append(
+                Post(
+                    platform="bluesky",
+                    content="A sample post",
+                    post_url="https://bsky.app/profile/example/post/2"
+                )
+            )
+            db.add(search)
+            db.commit()
+            post_id = search.posts[0].id
+
+        for status_code in (503, 504):
+            with self.subTest(status_code=status_code):
+                def raise_provider_error(_post_text):
+                    raise RuntimeError(
+                        "Failed to generate AI suggestion."
+                    ) from genai_errors.ServerError(
+                        status_code,
+                        {"error": {"code": status_code}}
+                    )
+
+                with patch(
+                    "app.main.generate_reply",
+                    side_effect=raise_provider_error
+                ):
+                    response = self.client.post(
+                        f"/posts/{post_id}/suggest"
+                    )
+
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(
+                    response.json()["detail"],
+                    (
+                        "AI suggestions are temporarily unavailable. "
+                        "No draft was saved. Please try again shortly."
+                    )
+                )
+
+        with self.session_factory() as db:
+            self.assertEqual(db.query(Suggestion).count(), 0)
 
 
 if __name__ == "__main__":

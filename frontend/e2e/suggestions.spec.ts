@@ -348,6 +348,60 @@ test("should handle AI generation failure", async ({ page }) => {
     ).toHaveCount(0);
 });
 
+test("should show temporary AI failures as a recoverable notice", async ({
+    page
+}) => {
+    await mockSuggestionResponse(page, null);
+
+    let attempts = 0;
+    await page.route(
+        "**/backend/posts/42/suggest",
+        async (route) => {
+            attempts += 1;
+
+            if (attempts === 1) {
+                await route.fulfill({
+                    status: 503,
+                    json: {
+                        detail: (
+                            "AI suggestions are temporarily unavailable. "
+                            + "No draft was saved. Please try again shortly."
+                        )
+                    }
+                });
+                return;
+            }
+
+            await route.fulfill({ json: mockSuggestion });
+        }
+    );
+
+    await searchForPost(page);
+
+    const generateButton = page.getByRole("button", {
+        name: "Generate suggestion"
+    });
+    await generateButton.click();
+
+    const notice = page.getByRole("status").filter({
+        hasText: "AI suggestions are temporarily unavailable"
+    });
+    await expect(notice).toBeVisible();
+    await expect(notice).toHaveClass(/bg-amber-50/);
+
+    const retryButton = page.getByRole("button", {
+        name: "Try again"
+    });
+    await retryButton.click();
+
+    await expect(
+        page.getByRole("heading", {
+            name: "AI suggestion",
+            exact: true
+        })
+    ).toBeVisible();
+});
+
 
 test("should handle suggestion update failure", async ({ page }) => {
     await mockSuggestionResponse(page);

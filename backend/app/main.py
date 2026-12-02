@@ -8,6 +8,7 @@ from datetime import datetime
 import logging
 import httpx
 import os
+from google.genai import errors as genai_errors
 
 from app.database import get_db
 from app.models import Search, Post, Suggestion
@@ -337,6 +338,30 @@ def create_suggestion(
 
     except RuntimeError as exc:
         db.rollback()
+
+        cause = exc.__cause__
+        if (
+            isinstance(cause, genai_errors.APIError)
+            and cause.code in {503, 504}
+        ) or isinstance(cause, httpx.RequestError):
+            if isinstance(cause, genai_errors.APIError):
+                logger.warning(
+                    "Gemini is temporarily unavailable. Status: %s",
+                    cause.code
+                )
+            else:
+                logger.warning(
+                    "Gemini connection failed: %s",
+                    type(cause).__name__
+                )
+
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "AI suggestions are temporarily unavailable. "
+                    "No draft was saved. Please try again shortly."
+                )
+            ) from exc
 
         print(
             "DEBUG: Error:",
